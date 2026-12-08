@@ -8,19 +8,19 @@
 //
 // Bump CACHE_NAME (v1 -> v2 ...) whenever index.html is redeployed with
 // new data, so stale entries from the old cache get swept in activate().
-const CACHE_NAME = 'txtl-report-db-v2';
+const CACHE_NAME = 'txtl-report-db-v3';
 
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-512-maskable.png',
-  './icons/apple-touch-icon.png',
-  './icons/favicon-32.png',
-  './icons/favicon-16.png',
-  './icons/favicon.ico',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-512-maskable.png',
+  './apple-touch-icon.png',
+  './favicon-32.png',
+  './favicon-16.png',
+  './favicon.ico',
 ];
 
 self.addEventListener('install', (event) => {
