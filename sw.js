@@ -8,7 +8,7 @@
 //
 // Bump CACHE_NAME (v1 -> v2 ...) whenever index.html is redeployed with
 // new data, so stale entries from the old cache get swept in activate().
-const CACHE_NAME = 'txtl-report-db-v4';
+const CACHE_NAME = 'txtl-report-db-v5';
 
 const ASSETS = [
   './',
