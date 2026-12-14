@@ -12,6 +12,9 @@
 // file is redeployed, so stale entries from the old cache get swept in
 // activate().
 const CACHE_NAME = 'txtl-report-db-v9';
+// 同一個網域（ecictechdiv.github.io）底下的工具共用同一個快取空間，
+// 清舊快取時只能清「自己的」（名稱開頭相同的），不能動到工具箱存好的 PDF 或其他工具的離線檔。
+const CACHE_PREFIX = 'txtl-report-db-v';
 
 const ASSETS = [
   './',
@@ -41,7 +44,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
