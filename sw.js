@@ -1,14 +1,17 @@
 // sw.js — offline cache + "加入主畫面" support for the GitHub Pages build.
 //
-// This tool is a single self-contained index.html (all data/logic inlined,
-// password-locked), so the cache list is intentionally short: the page
-// itself plus the small PWA chrome files. Strategy is stale-while-
-// revalidate — serve instantly from cache, then re-fetch in the
-// background so the NEXT load picks up any update.
+// index.html is now a small UI shell; the report data lives in separate
+// encrypted chunk files under data/ (a frozen historical chunk plus one
+// small, growing chunk for the current year) so that adding new reports
+// only means re-encrypting the small current-year chunk, never touching
+// index.html or the historical chunk. Strategy is stale-while-revalidate —
+// serve instantly from cache, then re-fetch in the background so the NEXT
+// load picks up any update (new reports in a data chunk included).
 //
-// Bump CACHE_NAME (v1 -> v2 ...) whenever index.html is redeployed with
-// new data, so stale entries from the old cache get swept in activate().
-const CACHE_NAME = 'txtl-report-db-v5';
+// Bump CACHE_NAME (v1 -> v2 ...) whenever index.html OR any data/*.json
+// file is redeployed, so stale entries from the old cache get swept in
+// activate().
+const CACHE_NAME = 'txtl-report-db-v7';
 
 const ASSETS = [
   './',
@@ -21,6 +24,9 @@ const ASSETS = [
   './favicon-32.png',
   './favicon-16.png',
   './favicon.ico',
+  './data/chunks.json',
+  './data/data_1998-2025.enc.json',
+  './data/data_2026.enc.json',
 ];
 
 self.addEventListener('install', (event) => {
