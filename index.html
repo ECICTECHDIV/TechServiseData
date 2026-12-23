@@ -192,6 +192,23 @@
     margin-bottom: 8px;
     word-break: break-all;
   }
+  .ai-summary {
+    font-size: 13.5px; color: var(--text); background: var(--surface-2);
+    border-left: 3px solid var(--accent); border-radius: 4px;
+    padding: 8px 10px; margin-bottom: 10px; line-height: 1.55;
+  }
+  .ai-summary .ai-summary-label {
+    font-size: 11px; font-weight: 600; color: var(--accent-strong);
+    letter-spacing: 0.3px; display: block; margin-bottom: 3px;
+  }
+  .ai-summary-client { margin-top: 8px; }
+  .ai-summary-client:first-of-type { margin-top: 0; }
+  .ai-summary-client .co-name {
+    font-weight: 600; color: var(--accent-strong); margin-right: 4px;
+  }
+  .ai-summary-client ul.pts { margin: 4px 0 0 0; padding-left: 18px; }
+  .ai-summary-client ul.pts li { font-size: 13.5px; line-height: 1.5; margin-bottom: 2px; }
+  .ai-summary-client ul.pts li:last-child { margin-bottom: 0; }
   .snippet { font-size: 14px; color: var(--text); }
   .snippet mark, .fulltext mark, .excerpt mark {
     background: var(--highlight-bg);
@@ -483,6 +500,7 @@
     return {
       idx: i, year: r.y, date: r.d, person: r.p, type: r.t, region: r.g,
       subject: r.s, filename: r.f, companies: companies, text: r.x, html: r.h, hasText: r.ht,
+      summary: r.sm,
       subjectLower: (r.s || '').toLowerCase(),
       filenameLower: (r.f || '').toLowerCase(),
       personLower: (r.p || '').toLowerCase(),
@@ -714,6 +732,39 @@
     return { excerpts: excerpts, extra: Math.max(0, merged.length - picked.length), total: merged.length };
   }
 
+  // Precomputed AI summary (r.sm in the data) is only rendered while a
+  // search query is active, and replaces the raw excerpt block when it
+  // covers the match -- the raw text stays one click away either way.
+  // A single-client report's summary is a plain string; a multi-client
+  // report's summary is {clients:[{name, summary}]}, where each client's
+  // summary is itself either a short string (simple visit) or an array of
+  // bullet points (a visit with several distinct issues/topics) so a dense
+  // client section stays scannable instead of one run-on paragraph.
+  // Only the clients whose name/summary text matches the current query are
+  // shown, so the summary tracks the search instead of dumping everything.
+  function buildSummaryHtml(r, q, q2) {
+    if (!r.summary || (!q && !q2)) return '';
+    function hit(s) {
+      var low = s.toLowerCase();
+      return (!q || low.indexOf(q.toLowerCase()) !== -1) && (!q2 || low.indexOf(q2.toLowerCase()) !== -1);
+    }
+    var inner;
+    if (typeof r.summary === 'string') {
+      inner = highlight(r.summary, q, q2);
+    } else {
+      function textOf(c) { return c.name + ' ' + (Array.isArray(c.summary) ? c.summary.join(' ') : c.summary); }
+      var matched = r.summary.clients.filter(function (c) { return hit(textOf(c)); });
+      if (!matched.length) return '';
+      inner = matched.map(function (c) {
+        var body = Array.isArray(c.summary)
+          ? '<ul class="pts">' + c.summary.map(function (pt) { return '<li>' + highlight(pt, q, q2) + '</li>'; }).join('') + '</ul>'
+          : highlight(c.summary, q, q2);
+        return '<div class="ai-summary-client"><span class="co-name">' + highlight(c.name, q, q2) + '</span>' + body + '</div>';
+      }).join('');
+    }
+    return '<div class="ai-summary"><span class="ai-summary-label">AI 摘要</span>' + inner + '</div>';
+  }
+
   var RENDER_BATCH = 200;
   var renderLimit = RENDER_BATCH;
 
@@ -746,9 +797,15 @@
     cardsEl.innerHTML = toRender.map(function(r) {
       var title = r.subject || r.filename;
 
+      // When the AI summary already covers what matched, it replaces the
+      // raw excerpt instead of stacking under it.
+      var summaryHtml = buildSummaryHtml(r, q, q2);
+
       var bodyHtml;
       if (!r.text) {
         bodyHtml = '<div class="snippet">(此檔案無法擷取文字內容,原始檔名如上)</div>';
+      } else if (summaryHtml) {
+        bodyHtml = '';
       } else if (q || q2) {
         var res = getExcerpts(r.text, q, q2, 4);
         if (res.excerpts.length) {
@@ -778,6 +835,7 @@
           '</div>' +
           '<div class="card-title">' + highlight(title, q, q2) + '</div>' +
           '<div class="card-file">原始檔名:' + escapeHtml(r.filename) + '</div>' +
+          summaryHtml +
           bodyHtml +
           (r.text ? '<button class="expand-btn" type="button">顯示完整原文</button><div class="' + fulltextClass + '">' + fulltext + '</div>' : '') +
         '</div>'
