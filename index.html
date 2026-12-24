@@ -1326,6 +1326,10 @@
 
     var noActiveQuery = !q && !q2 && !yr && !per && !reg;
     var showingDefaultPreview = noActiveQuery && !showAllDefault && filtered.length > DEFAULT_PREVIEW_COUNT;
+    // 沒有任何搜尋字/篩選條件時,不管是「僅顯示最新 N 筆」還是使用者按了
+    // 「顯示全部」,都還是瀏覽情境而不是搜尋情境,卡片一律只顯示標題/日期/
+    // 人員/檔名,不帶摘要或原文片段(這點不受 showAllDefault 影響)。
+    var suppressContentPreview = noActiveQuery;
     sortInfo.textContent = showingDefaultPreview
       ? '僅顯示最新 ' + DEFAULT_PREVIEW_COUNT + ' 筆'
       : '依日期新到舊排序';
@@ -1375,7 +1379,7 @@
       // expand toggle doesn't actually solve that). Once the user searches
       // or filters, the summary shows normally since it's then helping them
       // scan matches, not padding a browse list.
-      var previewBlock = showingDefaultPreview ? '' : (summaryHtml || bodyHtml);
+      var previewBlock = suppressContentPreview ? '' : (summaryHtml || bodyHtml);
 
       return (
         '<div class="card" data-idx="' + r.idx + '">' +
