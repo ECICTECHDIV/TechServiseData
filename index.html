@@ -1173,6 +1173,7 @@
   var cardsEl = document.getElementById('cards');
   var emptyEl = document.getElementById('emptyState');
   var countNum = document.getElementById('countNum');
+  var sortInfo = document.getElementById('sortInfo');
 
   advToggle.addEventListener('click', function() {
     var showing = advRow.classList.toggle('show');
@@ -1265,14 +1266,21 @@
   // Only the clients whose name/summary text matches the current query are
   // shown, so the summary tracks the search instead of dumping everything.
   function buildSummaryHtml(r, q, q2) {
-    if (!r.summary || (!q && !q2)) return '';
+    if (!r.summary) return '';
+    var hasQuery = !!(q || q2);
     function hit(s) {
+      if (!hasQuery) return true;
       var low = s.toLowerCase();
       return (!q || low.indexOf(q.toLowerCase()) !== -1) && (!q2 || low.indexOf(q2.toLowerCase()) !== -1);
     }
     var inner;
     if (typeof r.summary === 'string') {
       inner = highlight(r.summary, q, q2);
+    } else if (!r.summary.clients || !r.summary.clients.length) {
+      // Defensive fallback for a malformed/legacy summary shape (an object
+      // without a usable clients array) -- never let one bad record break
+      // the whole list render.
+      return '';
     } else {
       function textOf(c) { return c.name + ' ' + (Array.isArray(c.summary) ? c.summary.join(' ') : c.summary); }
       var matched = r.summary.clients.filter(function (c) { return hit(textOf(c)); });
@@ -1289,6 +1297,8 @@
 
   var RENDER_BATCH = 200;
   var renderLimit = RENDER_BATCH;
+  var DEFAULT_PREVIEW_COUNT = 10;
+  var showAllDefault = false;
 
   function render(keepLimit) {
     if (!keepLimit) renderLimit = RENDER_BATCH;
@@ -1314,7 +1324,14 @@
     countNum.textContent = filtered.length;
     emptyEl.style.display = filtered.length ? 'none' : 'block';
 
-    var toRender = filtered.slice(0, renderLimit);
+    var noActiveQuery = !q && !q2 && !yr && !per && !reg;
+    var showingDefaultPreview = noActiveQuery && !showAllDefault && filtered.length > DEFAULT_PREVIEW_COUNT;
+    sortInfo.textContent = showingDefaultPreview
+      ? '僅顯示最新 ' + DEFAULT_PREVIEW_COUNT + ' 筆'
+      : '依日期新到舊排序';
+
+    var listForRender = showingDefaultPreview ? filtered.slice(0, DEFAULT_PREVIEW_COUNT) : filtered;
+    var toRender = listForRender.slice(0, renderLimit);
 
     cardsEl.innerHTML = toRender.map(function(r) {
       var title = r.subject || r.filename;
@@ -1350,6 +1367,16 @@
         (hasRich ? highlightHtml(r.html, q, q2) : (r.text ? highlight(r.text, q, q2) : ''));
       var fulltextClass = 'fulltext' + (smartHtml != null ? ' smart' : (hasRich ? ' rich' : ''));
 
+      // The default (no search/filter) "最新 N 筆" list is just a freshness
+      // indicator -- how far the archive has been updated -- not something
+      // meant to be browsed, since the real usage pattern is searching right
+      // away. So these cards stay to title/meta only, no summary or snippet
+      // at all (a multi-client summary is long either way, so a collapse/
+      // expand toggle doesn't actually solve that). Once the user searches
+      // or filters, the summary shows normally since it's then helping them
+      // scan matches, not padding a browse list.
+      var previewBlock = showingDefaultPreview ? '' : (summaryHtml || bodyHtml);
+
       return (
         '<div class="card" data-idx="' + r.idx + '">' +
           '<div class="card-head">' +
@@ -1359,8 +1386,7 @@
           '</div>' +
           '<div class="card-title">' + highlight(title, q, q2) + '</div>' +
           '<div class="card-file">原始檔名:' + escapeHtml(r.filename) + '</div>' +
-          summaryHtml +
-          bodyHtml +
+          previewBlock +
           (r.text ? '<button class="expand-btn" type="button">顯示完整原文</button><div class="' + fulltextClass + '">' + fulltext + '</div>' : '') +
         '</div>'
       );
@@ -1368,7 +1394,18 @@
 
     var existingMore = document.getElementById('loadMoreBtn');
     if (existingMore) existingMore.remove();
-    if (filtered.length > renderLimit) {
+    if (showingDefaultPreview) {
+      var showAllBtn = document.createElement('button');
+      showAllBtn.type = 'button';
+      showAllBtn.id = 'loadMoreBtn';
+      showAllBtn.className = 'load-more-btn';
+      showAllBtn.textContent = '顯示全部 ' + filtered.length + ' 筆報告';
+      showAllBtn.addEventListener('click', function () {
+        showAllDefault = true;
+        render();
+      });
+      cardsEl.insertAdjacentElement('afterend', showAllBtn);
+    } else if (filtered.length > renderLimit) {
       var remaining = filtered.length - renderLimit;
       var more = document.createElement('button');
       more.type = 'button';
