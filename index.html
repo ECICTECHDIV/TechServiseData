@@ -280,6 +280,67 @@
     line-height: 1.55;
     white-space: pre-wrap;
   }
+  /* "智慧排版" — the recognized-structure rendering used by both the rich
+     (table-preserving) and plain-text fulltext views. */
+  .fulltext.smart { white-space: normal; }
+  .fulltext .ft-meta-grid {
+    display: grid;
+    grid-template-columns: minmax(64px, auto) 1fr;
+    gap: 6px 12px;
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 0 0 10px;
+    font-size: 13px;
+  }
+  .fulltext .ft-meta-label { color: var(--text-muted); font-weight: 600; white-space: nowrap; }
+  .fulltext .ft-meta-value { color: var(--text); white-space: pre-wrap; }
+  .fulltext .ft-divider {
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--accent-strong);
+    border-radius: 4px;
+    padding: 2px 9px;
+    display: inline-block;
+    margin: 14px 0 8px;
+  }
+  .fulltext .ft-divider:first-child { margin-top: 0; }
+  .fulltext .ft-sec-h {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-strong);
+    margin: 14px 0 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .fulltext .ft-sec-h:first-child { margin-top: 0; }
+  .fulltext .ft-body-p {
+    margin: 0 0 10px;
+    font-size: 13.5px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+  }
+  .fulltext .ft-body-p:last-child { margin-bottom: 0; }
+  .fulltext .ft-client-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 0 0 10px;
+    background: var(--bg);
+  }
+  .fulltext .ft-client-card:last-child { margin-bottom: 0; }
+  .fulltext .ft-client-name { font-size: 13.5px; font-weight: 600; color: var(--accent-strong); margin-bottom: 5px; }
+  .fulltext .ft-client-body { font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+  .fulltext .ft-tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .fulltext .ft-tag {
+    font-size: 11.5px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    border-radius: 999px;
+    padding: 2px 10px;
+    max-width: 100%;
+  }
 
   .empty-state {
     text-align: center;
@@ -574,6 +635,461 @@
     return esc;
   }
 
+  // ---------------------------------------------------------------------
+  // "智慧排版" — recognized-structure rendering for 顯示完整原文.
+  // Progressive enhancement only: every recognized pattern (header fields,
+  // numbered sections, multi-customer tables) gets consistent styling;
+  // anything not recognized falls back to the plain/raw rendering further
+  // below, untouched. Never throws, never drops content.
+  // ---------------------------------------------------------------------
+  var HEADER_LABELS = [
+    '客戶名稱', '拜訪對象', '受訪客戶',
+    '拜訪日期', '出差日期', '出差期間',
+    '出差地區', '出差事由',
+    '地址', '電話', '傳真',
+    '參與同仁', '部門單位', '職稱', '姓名'
+  ];
+  function ftSpaceTolerant(label) { return label.split('').join('\\s*'); }
+  var HEADER_LABEL_RE = new RegExp(
+    '(' + HEADER_LABELS.map(ftSpaceTolerant).join('|') + ')', 'g'
+  );
+  var FT_BLANK_VALUES = { '': 1, '-': 1, '－': 1, '—': 1, '無': 1, 'N/A': 1, '/': 1 };
+
+  // Finds every header-label occurrence in `text` and pairs each with the
+  // value that runs up to the next label (or end of text / hard stop).
+  // Returns [{label, value}], blank/dash values omitted.
+  function extractLabelValuePairs(text, opts) {
+    var capValue = opts && opts.capValue;
+    var matches = [];
+    var m;
+    HEADER_LABEL_RE.lastIndex = 0;
+    while ((m = HEADER_LABEL_RE.exec(text)) !== null) {
+      matches.push({ label: m[1].replace(/\s+/g, ''), start: m.index, end: m.index + m[0].length });
+      if (m.index === HEADER_LABEL_RE.lastIndex) HEADER_LABEL_RE.lastIndex++;
+    }
+    var pairs = [];
+    var consumedEnd = 0;
+    for (var i = 0; i < matches.length; i++) {
+      var cur = matches[i];
+      var next = matches[i + 1];
+      var raw = text.slice(cur.end, next ? next.start : undefined);
+      // Header field values are always short and single-line in the
+      // source template. When scanning a wide window (plain-text cluster
+      // mode) a value must not be allowed to run on into the narrative
+      // body just because no other label happens to follow soon.
+      if (capValue) {
+        var nl = raw.search(/\n/);
+        if (nl !== -1) raw = raw.slice(0, nl);
+        if (raw.length > 60) raw = raw.slice(0, 60);
+      }
+      consumedEnd = cur.end + raw.length;
+      var val = raw.replace(/^[\s|｜:：\-－]+/, '').replace(/[\s|｜]+$/, '').trim();
+      if (!(val in FT_BLANK_VALUES) && val !== '') {
+        var label = cur.label;
+        // common mis-attribution: 地址/電話's own value cell was blank and
+        // got merged with the real 參與同仁 names sitting in the next cell
+        // over (an artifact of the original table's merged/blank columns).
+        if ((label === '地址' || label === '電話') &&
+            /處長|經理|總經理|主任|課長|組長|廠長|協理|董事|先生|小姐|副理/.test(val)) {
+          label = '參與同仁';
+        }
+        pairs.push({ label: label, value: val });
+      }
+    }
+    pairs.consumedEnd = matches.length ? consumedEnd : 0;
+    return pairs;
+  }
+
+  // Does this chunk of text contain at least TWO distinct header labels
+  // within a short span of each other? That's our signal for "this is a
+  // header-info cluster", not just an incidental mention.
+  function looksLikeHeaderCluster(text) {
+    var re = new RegExp(HEADER_LABEL_RE.source, 'g');
+    var positions = [];
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      positions.push(m.index);
+      if (positions.length >= 2) break;
+    }
+    if (positions.length < 2) return positions.length === 1 && text.length < 40;
+    return (positions[1] - positions[0]) < 200;
+  }
+
+  function metaGridHtml(pairs, q1, q2) {
+    if (!pairs.length) return '';
+    return '<div class="ft-meta-grid">' + pairs.map(function (p) {
+      return '<div class="ft-meta-label">' + escapeHtml(p.label) + '</div>' +
+             '<div class="ft-meta-value">' + highlight(p.value, q1, q2) + '</div>';
+    }).join('') + '</div>';
+  }
+
+  // Stray single characters from a vertically-set sidebar label (e.g. the
+  // original template's "簽辦／歸檔" approval column) that survived
+  // extraction as isolated lines — the exact scattered-character bug the
+  // source pipeline (clean_boilerplate.py) already guards against for most
+  // records. Kept here too as a presentation-layer safety net for any
+  // record whose text didn't go through that cleanup.
+  var ISOLATED_LINE_TOKENS = {
+    '↓': 1, '呈': 1, '摘': 1, '點': 1, '重': 1, '會': 1, '主': 1, '管': 1,
+    '服': 1, '位': 1, '人': 1, '單': 1, '技': 1, '檔': 1, '歸': 1, '員': 1,
+    '閱': 1, '核': 1, '部': 1, '門': 1, '要': 1, '會簽': 1, '簽': 1, '告': 1,
+    '處': 1, '簽核': 1, '承辦': 1
+  };
+  function stripIsolatedNoiseLines(text) {
+    var lines = text.split('\n');
+    var kept = lines.filter(function (l) { return !(l.trim() in ISOLATED_LINE_TOKENS); });
+    return kept.join('\n');
+  }
+
+  // Numbered Chinese-section splitting: 一./二、/三．... up to a colon,
+  // used for the narrative body of a single-visit report.
+  var SECTION_RE = /(?:^|\n)[ \t]*([一二三四五六七八九十]{1,3})[\.、．.]\s*([^\n:：]{1,24})[:：]\s*/g;
+
+  function renderBodyBlob(text, q1, q2) {
+    text = stripIsolatedNoiseLines((text || '')).trim();
+    if (!text) return '';
+    var matches = [];
+    var m;
+    var re = new RegExp(SECTION_RE.source, 'g');
+    while ((m = re.exec(text)) !== null) {
+      matches.push({ title: m[2].trim(), start: m.index, headEnd: m.index + m[0].length });
+    }
+    if (!matches.length) {
+      return text.split(/\n{2,}/).map(function (p) {
+        p = p.trim();
+        return p ? '<p class="ft-body-p">' + highlight(p, q1, q2) + '</p>' : '';
+      }).join('');
+    }
+    var out = '';
+    var lead = text.slice(0, matches[0].start).trim();
+    if (lead) out += '<p class="ft-body-p">' + highlight(lead, q1, q2) + '</p>';
+    for (var i = 0; i < matches.length; i++) {
+      var cur = matches[i];
+      var next = matches[i + 1];
+      var content = text.slice(cur.headEnd, next ? next.start : undefined).trim();
+      out += '<div class="ft-sec-h">' + escapeHtml(cur.title) + '</div>';
+      if (content) out += '<p class="ft-body-p">' + highlight(content, q1, q2) + '</p>';
+    }
+    return out;
+  }
+
+  // Plain-text (no rich HTML) path: split on 【子文件 N】 markers if
+  // present, then scan each part for repeated header-field clusters
+  // (the .obd multi-customer case) or a single cluster at the top
+  // (the normal single-visit case).
+  var SUBDOC_RE = /【\s*子\s*文\s*件\s*(\d+)\s*】/g;
+
+  function renderPlainTextSmart(text, q1, q2) {
+    text = text || '';
+    var subdocMatches = [];
+    var m;
+    var re = new RegExp(SUBDOC_RE.source, 'g');
+    while ((m = re.exec(text)) !== null) {
+      subdocMatches.push({ num: m[1], start: m.index, headEnd: m.index + m[0].length });
+    }
+    var parts = [];
+    if (subdocMatches.length) {
+      var lead = text.slice(0, subdocMatches[0].start).trim();
+      if (lead) parts.push({ divider: null, body: lead });
+      for (var i = 0; i < subdocMatches.length; i++) {
+        var cur = subdocMatches[i];
+        var next = subdocMatches[i + 1];
+        parts.push({
+          divider: '子文件 ' + cur.num,
+          body: text.slice(cur.headEnd, next ? next.start : undefined)
+        });
+      }
+    } else {
+      parts.push({ divider: null, body: text });
+    }
+
+    var out = '';
+    parts.forEach(function (part) {
+      if (part.divider) out += '<div class="ft-divider">' + escapeHtml(part.divider) + '</div>';
+      out += renderTextPartWithClusters(part.body, q1, q2);
+    });
+    return out;
+  }
+
+  // Within one part (no 【子文件】 markers left), find every header-field
+  // cluster — there may be many (a compiled multi-customer file) or just
+  // one (a normal single-visit report) or none at all.
+  function renderTextPartWithClusters(text, q1, q2) {
+    text = text || '';
+    var re = new RegExp(HEADER_LABEL_RE.source, 'g');
+    var hits = [];
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      hits.push(m.index);
+    }
+    if (!hits.length) return renderBodyBlob(text, q1, q2);
+
+    // group label hits into clusters (gap < 200 chars keeps them together)
+    var clusters = [];
+    var curStart = hits[0], curEnd = hits[0];
+    for (var i = 1; i < hits.length; i++) {
+      if (hits[i] - curEnd < 200) {
+        curEnd = hits[i];
+      } else {
+        clusters.push([curStart, curEnd]);
+        curStart = curEnd = hits[i];
+      }
+    }
+    clusters.push([curStart, curEnd]);
+
+    var out = '';
+    var cursor = 0;
+    for (var c = 0; c < clusters.length; c++) {
+      var span = clusters[c];
+      var next = clusters[c + 1];
+      var windowEnd = next ? next[0] : text.length;
+      var clusterText = text.slice(span[0], windowEnd);
+      var pairs = extractLabelValuePairs(clusterText, { capValue: true });
+      if (!pairs.length) {
+        // false alarm (an isolated mention, not a real header) — treat
+        // this whole span as body instead of a card.
+        out += renderBodyBlob(text.slice(cursor, windowEnd), q1, q2);
+        cursor = windowEnd;
+        continue;
+      }
+      // anything between the previous cursor and this cluster's start is
+      // body text belonging to the PREVIOUS card (or lead-in text)
+      var preBody = text.slice(cursor, span[0]).trim();
+      if (preBody) out += renderBodyBlob(preBody, q1, q2);
+
+      out += metaGridHtml(pairs, q1, q2);
+      // the body for THIS card runs from the end of the last matched
+      // label's VALUE (not just the label name) to the next cluster's
+      // start — extractLabelValuePairs reports exactly where its scan
+      // stopped (consumedEnd, in clusterText-relative coordinates).
+      var lastValueEnd = span[0] + pairs.consumedEnd;
+      cursor = windowEnd;
+      var cardBody = text.slice(lastValueEnd, windowEnd).replace(/^[\s|｜:：\-－]+/, '');
+      out += renderBodyBlob(cardBody, q1, q2);
+    }
+    return out;
+  }
+
+  // Rich-HTML (table-preserving) path.
+  function ftIsLabelish(text) {
+    var t = (text || '').replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 18) return false;
+    if (/[。！？.!?：:][^。！？.!?：:]*$/.test(t)) return false;
+    if (/^[一二三四五六七八九十]{1,3}[\.、．]/.test(t)) return false;
+    return true;
+  }
+
+  // True when `text` is made up of nothing but recognized header labels
+  // (e.g. "地址電話" — two blank-valued labels concatenated by the original
+  // table's merged cells) — a signal to keep treating the row as header
+  // info, not to mistake the label text itself for a customer name.
+  function isPureLabelText(text) {
+    var stripped = (text || '').replace(new RegExp(HEADER_LABEL_RE.source, 'g'), '')
+      .replace(/[\s|｜:：\-－]/g, '');
+    return stripped.length === 0;
+  }
+
+  function hasSectionMarker(text) {
+    return /(?:^|\n)[ \t]*[一二三四五六七八九十]{1,3}[\.、．.]\s*[^\n:：]{1,24}[:：]/.test(text || '');
+  }
+
+  // A narrow original table column wraps every word onto its own line
+  // (<br> injected by the PDF extractor, not a real line break). Rejoin
+  // those fragments: a space between two Latin/digit fragments (where the
+  // break really was a word gap), nothing between two CJK fragments
+  // (where it was just a mid-word wrap).
+  function smartJoinBrokenLines(lines) {
+    var isLatin = function (c) { return /[A-Za-z0-9]/.test(c); };
+    var out = '';
+    for (var i = 0; i < lines.length; i++) {
+      if (i > 0 && isLatin(out.slice(-1)) && isLatin(lines[i].charAt(0))) out += ' ';
+      out += lines[i];
+    }
+    return out;
+  }
+
+  // Given the trailing cells of a customer-table row (new or continuation),
+  // split off a short tag-like trailing column (a narrow "推薦染料/樣品"
+  // column from the original table) from the running body text.
+  function splitTagsFromCells(restCells) {
+    if (restCells.length >= 2) {
+      var lastCell = restCells[restCells.length - 1];
+      if (lastCell && lastCell.length < 80) {
+        var rawLines = lastCell.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+        var looksWrapped = rawLines.length >= 3 &&
+          rawLines.every(function (l) { return !/[。！？]$/.test(l); });
+        if (looksWrapped) {
+          var joined = smartJoinBrokenLines(rawLines);
+          var tags = joined.split(/[、；]/).map(function (t) { return t.trim(); }).filter(Boolean);
+          if (tags.length) {
+            return { body: restCells.slice(0, -1).join('\n'), tags: tags };
+          }
+        }
+      }
+    }
+    return { body: restCells.join('\n'), tags: [] };
+  }
+
+  function cellsOfRow(tr) {
+    return Array.prototype.map.call(tr.querySelectorAll('td,th'), function (td) {
+      return (td.textContent || '').replace(/\u00a0/g, ' ').trim();
+    });
+  }
+
+  function renderRichHtmlSmart(html, q1, q2) {
+    var normalized = html.replace(/<br\s*\/?>/gi, '\n');
+    var wrap;
+    try {
+      var doc = new DOMParser().parseFromString('<div>' + normalized + '</div>', 'text/html');
+      wrap = doc.body.firstChild;
+    } catch (e) {
+      return null; // caller falls back
+    }
+    if (!wrap) return null;
+
+    var out = '';
+    var mode = 'pre'; // pre (collecting header fields) -> body -> customers
+    var headerPairs = [];
+    var preamble = '';
+    var bodyBlob = '';
+    var curCard = null; // { name, bodyLines:[], tagLines:[] }
+
+    function flushHeader() {
+      if (headerPairs.length) out += metaGridHtml(headerPairs, q1, q2);
+      headerPairs = [];
+    }
+    function flushPreamble() {
+      if (preamble.trim()) out += renderBodyBlob(preamble, q1, q2);
+      preamble = '';
+    }
+    function flushBody() {
+      if (bodyBlob.trim()) out += renderBodyBlob(bodyBlob, q1, q2);
+      bodyBlob = '';
+    }
+    function flushCard() {
+      if (!curCard) return;
+      var tagLike = curCard.tagLines.length > 0 &&
+        curCard.tagLines.every(function (l) { return l.trim().length > 0; });
+      out += '<div class="ft-client-card">' +
+        '<div class="ft-client-name">' + highlight(curCard.name, q1, q2) + '</div>' +
+        '<div class="ft-client-body">' + highlight(curCard.bodyLines.join('\n').trim(), q1, q2) + '</div>' +
+        (tagLike ? '<div class="ft-tag-row">' + curCard.tagLines.filter(function(l){return l.trim();}).map(function (t) {
+          return '<span class="ft-tag">' + highlight(t.trim(), q1, q2) + '</span>';
+        }).join('') + '</div>' : (curCard.tagLines.length ? '<div class="ft-client-body">' + highlight(curCard.tagLines.join('\n'), q1, q2) + '</div>' : '')) +
+        '</div>';
+      curCard = null;
+    }
+
+    var children = wrap.childNodes;
+    for (var i = 0; i < children.length; i++) {
+      var node = children[i];
+      if (node.nodeType === 3) {
+        var t = (node.textContent || '').trim();
+        if (t) {
+          if (mode === 'customers') { flushCard(); mode = 'body'; }
+          if (mode === 'pre') { preamble += '\n' + t; } else { bodyBlob += '\n' + t; }
+        }
+        continue;
+      }
+      if (node.nodeType !== 1) continue;
+      var tag = node.tagName;
+
+      if (tag === 'P') {
+        var ptext = (node.textContent || '').trim();
+        if (!ptext) continue;
+        if (/^[一二三四五六七八九十]{1,3}[\.、．].{1,24}[:：]?\s*$/.test(ptext)) {
+          if (mode === 'customers') flushCard();
+          if (mode === 'pre') { flushHeader(); flushPreamble(); }
+          flushBody();
+          mode = 'body';
+          out += '<div class="ft-sec-h">' + escapeHtml(ptext.replace(/[:：]\s*$/, '')) + '</div>';
+          continue;
+        }
+        if (mode === 'customers') { flushCard(); mode = 'body'; }
+        if (mode === 'pre') {
+          var pPairs = extractLabelValuePairs(ptext, { capValue: true });
+          if (pPairs.length) { headerPairs = headerPairs.concat(pPairs); continue; }
+          preamble += '\n' + ptext;
+          continue;
+        }
+        bodyBlob += '\n' + ptext;
+        continue;
+      }
+
+      if (tag !== 'TABLE') continue;
+      var rows = node.querySelectorAll('tr');
+      for (var r = 0; r < rows.length; r++) {
+        var cells = cellsOfRow(rows[r]);
+        var rowText = cells.join(' ');
+        if (!rowText.trim()) continue;
+
+        if (mode === 'pre') {
+          var pairs = extractLabelValuePairs(rowText);
+          if (pairs.length) {
+            headerPairs = headerPairs.concat(pairs);
+            continue;
+          }
+          var first0 = cells[0] || '';
+          if (hasSectionMarker(rowText)) {
+            flushHeader(); flushPreamble();
+            mode = 'body';
+          } else if (ftIsLabelish(first0) && !isPureLabelText(first0) && cells.length >= 2) {
+            flushHeader(); flushPreamble();
+            mode = 'customers';
+          } else {
+            preamble += '\n' + rowText;
+            continue;
+          }
+        }
+
+        if (mode === 'body') {
+          var first = cells[0] || '';
+          var isCustomerStart = ftIsLabelish(first) && !isPureLabelText(first) && cells.length >= 2 &&
+            !/^[一二三四五六七八九十]{1,3}[\.、．]/.test((cells[1] || ''));
+          if (isCustomerStart) {
+            flushBody();
+            mode = 'customers';
+          } else {
+            bodyBlob += '\n' + cells.join('\n');
+            continue;
+          }
+        }
+
+        if (mode === 'customers') {
+          var fcell = cells[0] || '';
+          if (!fcell.trim()) {
+            if (curCard) {
+              var contSplit = splitTagsFromCells(cells.slice(1));
+              if (contSplit.body) curCard.bodyLines.push(contSplit.body);
+              if (contSplit.tags.length) curCard.tagLines = curCard.tagLines.concat(contSplit.tags);
+            }
+            continue;
+          }
+          flushCard();
+          var startSplit = splitTagsFromCells(cells.slice(1));
+          curCard = { name: fcell.replace(/\s+/g, ' ').trim(), bodyLines: [startSplit.body], tagLines: startSplit.tags };
+        }
+      }
+    }
+    if (mode === 'pre') { flushHeader(); flushPreamble(); }
+    if (mode === 'body') flushBody();
+    if (mode === 'customers') flushCard();
+    return out;
+  }
+
+  // Public entry point used by render(): returns smart HTML, or null to
+  // signal the caller should fall back to the existing plain/raw view.
+  function renderFulltextSmart(r, q1, q2) {
+    var html = null;
+    if (r.html) {
+      try { html = renderRichHtmlSmart(r.html, q1, q2); } catch (e) { html = null; }
+    }
+    if (!html) {
+      try { html = renderPlainTextSmart(r.text || '', q1, q2); } catch (e) { html = null; }
+    }
+    return (html && html.trim()) ? html : null;
+  }
+
   // filters: year = plain single select (unchanged); person/region = free-text
   // substring, typed directly into a combobox with a live suggestion list.
   var fYear = document.getElementById('fYear');
@@ -823,8 +1339,10 @@
       }
 
       var hasRich = !!r.html;
-      var fulltext = hasRich ? highlightHtml(r.html, q, q2) : (r.text ? highlight(r.text, q, q2) : '');
-      var fulltextClass = 'fulltext' + (hasRich ? ' rich' : '');
+      var smartHtml = renderFulltextSmart(r, q, q2);
+      var fulltext = smartHtml != null ? smartHtml :
+        (hasRich ? highlightHtml(r.html, q, q2) : (r.text ? highlight(r.text, q, q2) : ''));
+      var fulltextClass = 'fulltext' + (smartHtml != null ? ' smart' : (hasRich ? ' rich' : ''));
 
       return (
         '<div class="card" data-idx="' + r.idx + '">' +
