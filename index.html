@@ -86,6 +86,8 @@
     padding: 10px 14px;
     background: var(--bg);
     transition: border-color 0.15s ease;
+    box-sizing: border-box;
+    height: 52px;
   }
   .search-input-row:focus-within { border-color: var(--accent); }
   .search-input-row svg { flex: none; color: var(--text-muted); }
@@ -106,6 +108,7 @@
     color: var(--text-muted);
     cursor: pointer;
     font-size: 13px;
+    line-height: 1;
     padding: 4px 8px;
     border-radius: 6px;
     display: none;
@@ -379,7 +382,7 @@
 
   .clear-btn {
     border: none; background: none; color: var(--text-muted); cursor: pointer;
-    font-size: 13px; padding: 4px 8px; border-radius: 6px; display: none;
+    font-size: 13px; line-height: 1; padding: 4px 8px; border-radius: 6px; display: none;
     flex: none; white-space: nowrap; font-family: var(--font-sans);
   }
   .clear-btn:hover { background: var(--surface-2); color: var(--text); }
@@ -449,7 +452,7 @@
     }
     .load-more-btn { width: 100%; padding: 13px 20px; font-size: 14px; }
     .fulltext { max-height: 340px; }
-    #clearBtn, .clear-btn { padding: 8px 10px; }
+    #clearBtn, .clear-btn { padding: 7px 10px; }
   }
 
 :root { --danger: #b3402a; --danger-soft: #f7e4de; }
@@ -496,7 +499,7 @@
 <div id="appRoot" class="app-hidden"><div class="wrap">
   <header class="top">
     <h1>紡織技術服務資料庫</h1>
-    <div class="sub">查詢 1998–2026 年技服訪視 / 出差報告</div>
+    <div class="sub">歷年技服訪視 / 出差報告查詢</div>
   </header>
 
   <div class="search-box">

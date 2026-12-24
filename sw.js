@@ -11,7 +11,7 @@
 // Bump CACHE_NAME (v1 -> v2 ...) whenever index.html OR any data/*.json
 // file is redeployed, so stale entries from the old cache get swept in
 // activate().
-const CACHE_NAME = 'txtl-report-db-v15';
+const CACHE_NAME = 'txtl-report-db-v16';
 // 同一個網域（ecictechdiv.github.io）底下的工具共用同一個快取空間，
 // 清舊快取時只能清「自己的」（txtl-report-db-v 開頭），不能動到工具箱存好的 PDF 或其他工具的離線檔。
 // ⚠️ 重新打包資料庫時請保留這個寫法，不要改回 k !== CACHE_NAME。
